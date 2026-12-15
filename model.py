@@ -224,8 +224,35 @@ def forward_backward(model, loss_fn, x, y):
 
     return loss, param_grads
 
-# Step 9 - make_optimizer (not yet solved)
-# TODO: implement
+# Step 9 - make_optimizer
+def make_optimizer(params, lr=1e-2, kind='sgd'):
+    """Build an optimizer that updates params in place.
+
+    Inputs:
+      params: arrays, possibly nested in lists/dicts (or dict of arrays) to optimize
+      lr: float learning rate
+      kind: str algorithm name (e.g. 'sgd')
+
+    Returns:
+      dict with key 'step'. step(grads) applies one in-place update
+      using grads structured like params. Parameter shapes must stay
+      unchanged. Repeated steps must reduce a simple convex objective
+      within a modest fixed budget and keep values finite.
+    """
+    def _step_recursive(p, g):
+        if isinstance(p, np.ndarray):
+            p -= lr * g
+        elif isinstance(p, list):
+            for pi, gi in zip(p, g):
+                _step_recursive(pi, gi)
+        elif isinstance(p, dict):
+            for k in p:
+                _step_recursive(p[k], g[k])
+
+    def step(grads):
+        _step_recursive(params, grads)
+
+    return {'step': step}
 
 # Step 10 - train_step (not yet solved)
 # TODO: implement
