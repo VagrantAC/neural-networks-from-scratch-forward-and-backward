@@ -292,7 +292,6 @@ def train(model, loss_fn, optimizer, x, y, epochs, batch_size, seed=0):
       train_step loss over minibatches in epoch t.
       Model parameters are updated in place; shapes unchanged.
     """
-    # TODO: your approach here
     rng = np.random.RandomState(seed)
     n = x.shape[0]
     history = []
