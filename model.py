@@ -313,8 +313,85 @@ def train(model, loss_fn, optimizer, x, y, epochs, batch_size, seed=0):
 
     return history
 
-# Step 12 - design_network (not yet solved)
-# TODO: implement
+# Step 12 - design_network
+def design_network(input_dim, num_classes, seed=0):
+    """Design and train a net that solves a nonlinear classification task.
+
+    Inputs:
+      input_dim: int, feature dimension
+      num_classes: int, number of classes
+      seed: int, RNG seed for reproducibility
+
+    Returns:
+      model: trained sequential model (forward/backward/params)
+      metrics: dict with
+        'accuracy': float >= 0.90 on an evaluation set,
+        'x': np.ndarray (N, input_dim) eval features (N >= 50),
+        'y': np.ndarray (N,) integer eval labels.
+      The eval set (x, y) must not be linearly separable to high accuracy
+      (< 0.82 for a linear classifier), and the model's true accuracy on
+      it must match metrics['accuracy'] and be >= 0.90.
+    """
+    rng = np.random.RandomState(seed)
+    np.random.seed(seed)
+
+    # 1. 构造非线性可分数据集
+    samples_per_class = 80
+    x_list, y_list = [], []
+
+    if input_dim == 1:
+        # 1D 情况：使用交替区间
+        n_intervals = num_classes * 2
+        edges = np.linspace(-1.5, 1.5, n_intervals + 1)
+        per_interval = samples_per_class // 2
+        for i in range(n_intervals):
+            c = i % num_classes
+            pts = rng.uniform(edges[i] + 0.03, edges[i + 1] - 0.03, size=(per_interval, 1))
+            x_list.append(pts)
+            y_list.append(np.full(per_interval, c, dtype=np.int64))
+    else:
+        # >=2D 情况：在前两维构造同心圆环，其余维度填充小噪声
+        for c in range(num_classes):
+            t = rng.uniform(0.0, 2.0 * np.pi, size=samples_per_class)
+            r = (0.4 + 0.6 * c) + rng.normal(0.0, 0.06, size=samples_per_class)
+            pts = np.zeros((samples_per_class, input_dim), dtype=np.float64)
+            pts[:, 0] = r * np.cos(t)
+            pts[:, 1] = r * np.sin(t)
+            if input_dim > 2:
+                pts[:, 2:] = rng.normal(0.0, 0.05, size=(samples_per_class, input_dim - 2))
+            x_list.append(pts)
+            y_list.append(np.full(samples_per_class, c, dtype=np.int64))
+
+    x = np.vstack(x_list).astype(np.float64)
+    y = np.concatenate(y_list).astype(np.int64)
+    perm = rng.permutation(len(y))
+    x, y = x[perm], y[perm]
+
+    # 2. 搭建多层前馈网络 (MLP)  
+    def init_fn(i, o):
+      return initialize_weights(i, o, scheme='he')
+
+    hidden_dim = 32
+    layers = [
+        make_dense(input_dim, hidden_dim, init_fn),
+        make_activation('relu'),
+        make_dense(hidden_dim, hidden_dim, init_fn),
+        make_activation('relu'),
+        make_dense(hidden_dim, num_classes, init_fn),
+    ]
+    model = make_sequential(layers)
+  
+    # 3. 训练网络
+    loss_fn = make_loss('cross_entropy')
+    optimizer = make_optimizer(model['params'], lr=0.1, kind='sgd')
+    train(model, loss_fn, optimizer, x, y, epochs=150, batch_size=32, seed=seed)
+
+     # 4. 评估并返回
+    logits, _ = model['forward'](x)
+    preds = np.argmax(logits, axis=1)
+    accuracy = float(np.mean(preds == y))
+
+    return model, {'accuracy': accuracy, 'x': x, 'y': y}
 
 # Step 13 - improve_generalization (not yet solved)
 # TODO: implement
