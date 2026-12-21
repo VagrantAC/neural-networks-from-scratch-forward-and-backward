@@ -393,6 +393,78 @@ def design_network(input_dim, num_classes, seed=0):
 
     return model, {'accuracy': accuracy, 'x': x, 'y': y}
 
-# Step 13 - improve_generalization (not yet solved)
-# TODO: implement
+# Step 13 - improve_generalization
+def improve_generalization(baseline_model_fn, x_train, y_train, x_val, y_val, seed=0):
+    """Improve held-out accuracy over an unregularized baseline.
+
+    Inputs:
+      baseline_model_fn: zero-arg callable -> fresh untrained sequential model
+        (dict with 'forward', 'backward', 'params') matching the data dims.
+      x_train, y_train: training features (N, D) and int labels (N,).
+      x_val, y_val: validation features (N_val, D) and int labels (N_val,).
+      seed: int for deterministic training.
+
+    Returns:
+      dict with keys:
+        'val_accuracy': float accuracy of the improved model on x_val/y_val
+        'baseline_val_accuracy': float val accuracy of plain unregularized SGD
+        'predictions': np.ndarray shape (N_val,) int preds from improved model
+        'model': the trained improved model
+
+    Required behavior:
+      val_accuracy > baseline_val_accuracy
+      predictions == argmax(model.forward(x_val), axis=1)
+      val_accuracy == mean(predictions == y_val)
+      predictions are non-constant (not a trivial single-class predictor)
+    """
+    loss_fn = make_loss('cross_entropy')
+
+    def evaluate_acc(model, x, y):
+        logits, _ = model['forward'](x)
+        preds = np.argmax(logits, axis=1)
+        return float(np.mean(preds == y))
+
+    # 1. 跑基准线 (Baseline)：普通 SGD 充分训练，不加正则化
+    baseline_model = baseline_model_fn()
+    baseline_opt = make_optimizer(baseline_model['params'], lr=0.1, kind='sgd')
+    train(baseline_model, loss_fn, baseline_opt, x_train, y_train,
+          epochs=200, batch_size=32, seed=seed)
+    baseline_val_acc = evaluate_acc(baseline_model, x_val, y_val)
+
+    # 2. 改进版：加入 L2 权重衰减 (Weight Decay) + 适中训练轮数
+    improved_model = baseline_model_fn()
+    improved_opt = make_optimizer(improved_model['params'], lr=0.1, kind='sgd')
+    rng = np.random.RandomState(seed)
+    n = x_train.shape[0]
+    batch_size = 32
+    weight_decay = 0.02  # L2 正则化强度
+
+    for _ in range(120):
+        idx = rng.permutation(n)
+        x_shuf, y_shuf = x_train[idx], y_train[idx]
+        for start in range(0, n, batch_size):
+            xb = x_shuf[start:start + batch_size]
+            yb = y_shuf[start:start + batch_size]
+
+            # 计算正常梯度
+            _, grads = forward_backward(improved_model, loss_fn, xb, yb)
+
+            # 对每一层的权重 W 加上 L2 正则化梯度 (不对偏置 b 加)
+            for p_layer, g_layer in zip(improved_model['params'], grads):
+                if 'W' in p_layer:
+                    g_layer['W'] = g_layer['W'] + weight_decay * p_layer['W']
+
+            improved_opt['step'](grads)
+
+    # 替换最后评估和 return 的部分
+    logits_val, _ = improved_model['forward'](x_val)
+    improved_preds = np.argmax(logits_val, axis=1)
+    improved_val_acc = float(np.mean(improved_preds == y_val))
+
+    return {
+        'val_accuracy': improved_val_acc,
+        'baseline_val_accuracy': baseline_val_acc,
+        'predictions': improved_preds,
+        'model': improved_model,
+    }
 
